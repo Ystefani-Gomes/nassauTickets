@@ -1,134 +1,138 @@
-import { useState } from "react";
+function EmissaoSenha({
+tipo,
+setTipo,
+fila,
+senhaAtual,
+historico,
+emitirSenha,
+chamarProximaSenha,
+chamarNovamente,
+iniciarAtendimento,
+finalizarAtendimento,
+registrarAusencia,
+}) {
+const nomes = {
+SP: "Atendimento prioritário",
+SE: "Retirada de exames",
+SG: "Atendimento geral",
+};
 
-function Senha() {
-  const [senha, setSenha] = useState("");
-  const [senhaEmitida, setSenhaEmitida] = useState("");
-  const [fila, setFila] = useState([]);
-  const [numeros, setNumeros] = useState({
-    SP: 0,
-    SE: 0,
-    SG: 0
-  });
+const cartao = {
+background: "#fff",
+padding: "20px",
+marginBottom: "18px",
+borderRadius: "10px",
+boxShadow: "0 2px 8px #00000015",
+};
 
-  const [senhaChamando, setSenhaChamando] = useState("");
-  const [ultimaSenhaFoiSP, setUltimaSenhaFoiSP] = useState(false);
+const botao = {
+background: "#145a91",
+color: "#fff",
+border: "none",
+padding: "12px 18px",
+margin: "5px",
+borderRadius: "6px",
+cursor: "pointer",
+};
 
-  function emitirSenha() {
-    if (senha === "") {
-      alert("Escolha o tipo de atendimento.");
-      return;
-    }
+return (
+<main style={{
+maxWidth: "850px",
+margin: "30px auto",
+padding: "20px",
+fontFamily: "Arial",
+color: "#243447",
+}}>
+<h1 style={{ textAlign: "center", color: "#123b65" }}>
+NassauTickets
+</h1>
 
-   const numeroAtual = numeros[senha] + 1;
-   setNumeros({
-    ...numeros,
-    [senha]: numeroAtual
-   });
-   const prefixo= senha;
-   const numero = numeroAtual;
+<section style={cartao}>
+<h3>Emissão de senha</h3>
 
-    const novaSenha = `${prefixo}${String(numero).padStart(3, "0")}`;
+<select
+value={tipo}
+onChange={(e) => setTipo(e.target.value)}
+style={{ width: "100%", padding: "12px" }}
+>
+<option value="">Selecione o atendimento</option>
+<option value="SP">SP - Prioritário</option>
+<option value="SE">SE - Retirada de exames</option>
+<option value="SG">SG - Geral</option>
+</select>
 
-    setSenhaEmitida(novaSenha);
+<button style={botao} onClick={emitirSenha}>
+Emitir senha
+</button>
+</section>
 
-    setFila((filaAtual) => [
-      ...filaAtual,
-      novaSenha,
-    ]);
-  }
+<section style={cartao}>
+<h3>Atendimento atual</h3>
 
-  function chamarProximaSenha() {
- if (fila.length === 0) {
- alert("Não há senhas na fila.");
- return;
- }
+{senhaAtual ? (
+<>
+<h2 style={{ color: "#145a91" }}>{senhaAtual.id}</h2>
+<p>{nomes[senhaAtual.tipo]}</p>
+<p>Estado: {senhaAtual.estado}</p>
+<p>Chamadas: {senhaAtual.chamadas}</p>
 
- let indice;
+<button
+style={botao}
+onClick={chamarNovamente}
+disabled={senhaAtual.estado !== "CHAMADA"}
+>
+Chamar novamente
+</button>
 
- if (!ultimaSenhaFoiSP) {
- indice = fila.findIndex((senha) => senha.startsWith("SP"));
+<button
+style={botao}
+onClick={iniciarAtendimento}
+disabled={!["CHAMADA", "CHAMADA_NOVAMENTE"].includes(senhaAtual.estado)}
+>
+Iniciar atendimento
+</button>
 
- if (indice === -1) {
- indice = 0;
- }
- } else {
- indice = fila.findIndex((senha) => !senha.startsWith("SP"));
+<button
+style={botao}
+onClick={finalizarAtendimento}
+disabled={senhaAtual.estado !== "EM_ATENDIMENTO"}
+>
+Finalizar atendimento
+</button>
 
- if (indice === -1) {
- indice = 0;
- }
- }
+<button
+style={botao}
+onClick={registrarAusencia}
+disabled={senhaAtual.estado !== "CHAMADA_NOVAMENTE"}
+>
+Não compareceu
+</button>
+</>
+) : (
+<>
+<p>Nenhum atendimento em andamento.</p>
+<button style={botao} onClick={chamarProximaSenha}>
+Chamar próxima senha
+</button>
+</>
+)}
+</section>
 
- const proximaSenha = fila[indice];
+<section style={cartao}>
+<h3>Fila de espera</h3>
 
- setSenhaChamando(proximaSenha);
-
- setUltimaSenhaFoiSP(proximaSenha.startsWith("SP"));
-
- setFila((filaAtual) =>
- filaAtual.filter((_, i) => i !== indice)
- );
-
-  }
-
-  return (
-    <div>
-      <h1>Emitir senha</h1>
-
-      <label>Escolha o tipo de atendimento:</label>
-
-      <select
-        value={senha}
-        onChange={(e) => setSenha(e.target.value)}
-      >
-        <option value="">Selecione</option>
-        <option value="SP">SP - Senha Prioritária</option>
-        <option value="SE">SE - Retirada de Exames</option>
-        <option value="SG">SG - Senha Geral</option>
-      </select>
-
-      <br />
-      <br />
-
-      <button onClick={emitirSenha}>
-        Emitir senha
-      </button>
-
-      <button onClick={chamarProximaSenha}>
-        Chamar próxima senha
-      </button>
-
-      {senhaEmitida && (
-        <div>
-          <h2>Senha emitida!</h2>
-          <h1>{senhaEmitida}</h1>
-
-          <p>
-            Atendimento:{" "}
-            {senha}
-          </p>
-        </div>
-      )}
-
-      {senhaChamando && (
-        <div>
-          <h2>Senha chamada</h2>
-          <h1>{senhaChamando}</h1>
-        </div>
-      )}
-
-      {fila.length > 0 && (
-        <div>
-          <h2>Fila de atendimento</h2>
-
-          {fila.map((senhaDaFila, index) => (
-            <p key={index}>{senhaDaFila}
-            </p>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+{fila.length === 0 ? (
+<p>Fila vazia.</p>
+) : (
+fila.map((senha) => (
+<p key={senha.id}>
+{senha.id} - {nomes[senha.tipo]}
+</p>
+))
+)}
+</section>
+</main>
+);
 }
 
-export default Senha;
+export default EmissaoSenha;
