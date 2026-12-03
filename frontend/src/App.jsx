@@ -7,6 +7,7 @@ import Login from "./pages/Login";
 function App() {
 const [usuarioLogado, setUsuarioLogado] = useState(null);
 const ehGestor = usuarioLogado?.perfil =="gestor";
+const [proximaPrioritaria, setProximaPrioritaria] = useState (true);
 
   const [tela, setTela] = useState("atendente");
 
@@ -41,11 +42,65 @@ const [sequencias, setSequencias] = useState(() => {
   localStorage.setItem("nassau_senha_atual", JSON.stringify(senhaAtual));
 }, [fila, historico, auditoria, sequencias, senhaAtual]);
 
+useEffect(() => {
+  async function carregarSenhas() {
+    try {
+      const resposta = await fetch("http://localhost:3001/senhas");
+
+     if (!resposta.ok) {
+  const detalhe = await resposta.json();
+
+  throw new Error(
+    `Erro ${resposta.status}: ${detalhe.erro || "Falha ao carregar senhas."}`
+  );
+}
+
+      const senhasBanco = await resposta.json();
+
+      const senhasFormatadas = senhasBanco.map((senha) => ({
+        id: senha.codigo,
+        tipo: senha.tipo,
+        estado: senha.status,
+        chamadas: senha.chamadas,
+        emissao: senha.data_emissao,
+        primeiraChamada: senha.primeira_chamada,
+        segundaChamada: senha.segunda_chamada,
+        inicioAtendimento: senha.inicio_atendimento,
+        fimAtendimento: senha.fim_atendimento,
+        atendente: senha.atendente || null,
+        guiche: senha.guiche || null,
+      }));
+
+      setFila(
+        senhasFormatadas.filter(
+          (senha) => senha.estado == "AGUARDANDO"
+        )
+      );
+
+const senhaEmAndamento = senhasFormatadas.find(
+  (senha) =>
+    ["CHAMADA", "CHAMADA_NOVAMENTE", "EM_ATENDIMENTO"].includes(senha.estado)
+);
+
+setSenhaAtual(senhaEmAndamento || null);
+
+    } catch (erro) {
+      console.error("ERRO NA CHAMADA:", erro);
+      alert(erro.message);
+      return;
+    }
+  }
+
+  carregarSenhas();
+}, []);
+
 
   const atendente = "Atendente 01";
   const guiche = "Guichê 01";
 
-  const ordem = ["SP", "SE", "SG"];
+  const ordem = proximaPrioritaria
+  ? ["SP", "SE", "SG"]
+  : ["SE", "SG", "SP"];
   useEffect(() => {
   function verificarExpediente() {
     const agora = new Date();
@@ -102,21 +157,51 @@ const [sequencias, setSequencias] = useState(() => {
     });
   }
 
-  function registrarAuditoria(senha, acao, horario) {
-    setAuditoria((atual) => [
-      ...atual,
-      {
+  async function registrarAuditoria(senha, acao, horario) {
+  const registro = {
+    senha: senha.id,
+    tipo: senha.tipo,
+    atendente,
+    guiche,
+    acao,
+    horario,
+  };
+
+  setAuditoria((atual) => [
+    ...atual,
+    registro,
+  ]);
+
+console.log("DADOS DA AUDITORIA:", registro);
+  
+  try {
+    const resposta = await fetch("http://localhost:3001/auditoria", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
         senha: senha.id,
-        tipo: senha.tipo,
         atendente,
         guiche,
         acao,
         horario,
-      },
-    ]);
-  }
+      }),
+    });
 
-  function emitirSenha() {
+    if (!resposta.ok) {
+      const erro = await resposta.json();
+      throw new Error(erro.erro || "Erro ao registrar auditoria.");
+    }
+
+    console.log("Auditoria salva no MySQL!");
+  } catch (erro) {
+    console.error("Erro ao salvar auditoria:", erro);
+    alert(erro.message);
+  }
+}
+
+  async function emitirSenha() {
     if (!tipo) {
       alert("Selecione o tipo de atendimento.");
       return;
@@ -145,6 +230,30 @@ const [sequencias, setSequencias] = useState(() => {
       guiche: null,
     };
 
+    try {
+      const resposta = await fetch("http://localhost:3001/senhas", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          codigo: novaSenha.id,
+          tipo: novaSenha.tipo,
+          status: novaSenha.estado,
+          chamadas: novaSenha.chamadas,
+          emissao: novaSenha.emissao,
+        }),
+      });
+
+      if (!resposta.ok) {
+        throw new Error("Erro ao salvar senha no banco.");
+      }
+    } catch (erro) {
+      alert("Não foi possível salvar a senha no banco de dados.");
+      console.error(erro);
+      return;
+    }
+
     setSequencias((atual) => ({
       ...atual,
       [tipo]: numero,
@@ -156,7 +265,7 @@ const [sequencias, setSequencias] = useState(() => {
 
     alert("Senha emitida: " + novaSenha.id);
   }
-function encerrarExpediente() {
+async function encerrarExpediente() {
   const hoje = new Date().toLocaleDateString("pt-BR");
   const encerramentoRegistrado = localStorage.getItem("nassau_encerramento");
 
@@ -164,7 +273,34 @@ function encerrarExpediente() {
     return;
   }
 
-  const horario = new Date().toISOString();
+try {
+    const resposta = await fetch("http://localhost:3001/encerrar-expediente", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            atendente,
+            guiche
+        })
+    });
+
+    if (!resposta.ok) {
+        const erro = await resposta.json();
+        throw new Error(erro.erro || "Erro ao encerrar expediente.");
+    }
+
+    const resultado = await resposta.json();
+    console.log(resultado.mensagem);
+    console.log("Senhas descartadas no banco:", resultado.descartadas);
+
+} catch (erro) {
+    alert(erro.message);
+    console.error("Erro ao encerrar expediente:", erro);
+    return;
+}
+
+  const horario = new Date();
 
   const descartadas = fila.map((senha) => ({
     ...senha,
@@ -192,25 +328,26 @@ function encerrarExpediente() {
   setAuditoria((atual) => [
     ...atual,
     ...descartadas.map((senha) => ({
-      senha: senha.id,
-      tipo: senha.tipo,
-      atendente,
-      guiche,
-      acao: "DESCARTADA NO ENCERRAMENTO",
-      horario,
+        senha: senha.id,
+        tipo: senha.tipo,
+        atendente,
+        guiche,
+        acao: "DESCARTADA NO ENCERRAMENTO",
+        horario,
     })),
-  ]);
+]);
 
   localStorage.setItem("nassau_encerramento", hoje);
 
   alert("Expediente encerrado. Senhas restantes foram descartadas.");
 }
-  function chamarProximaSenha() {
+  async function chamarProximaSenha() {
+    
     const agora = new Date();
 const hora = agora.getHours();
 
 if (hora < 7 || hora >= 17) {
-  alert("Fora do horário de atendimento. O expediente funciona das 07h às 17h.");
+alert("Fora do horário de atendimento. O expediente funciona das 07h às 17h.");
   return;
 }
     if (senhaAtual) {
@@ -218,22 +355,45 @@ if (hora < 7 || hora >= 17) {
       return;
     }
 
-    let indice = -1;
+   let indice = -1;
 
-    for (const prioridade of ordem) {
-      indice = fila.findIndex(
-        (senha) => senha.tipo === prioridade
-      );
+if (proximaPrioritaria) {
+  indice = fila.findIndex((senha) => senha.tipo === "SP");
+} else {
+  indice = fila.findIndex((senha) => senha.tipo === "SE" || senha.tipo === "SG");
+}
 
-      if (indice !== -1) break;
-    }
-
+// Se não houver senha do grupo esperado, chama a disponível
+if (indice === -1) {
+  indice = fila.findIndex((senha) =>
+    proximaPrioritaria
+      ? senha.tipo === "SE" || senha.tipo === "SG"
+      : senha.tipo === "SP"
+  );
+}
     if (indice === -1) {
       alert("Não existem senhas aguardando.");
       return;
     }
+const selecionada = fila[indice];
 
-    const selecionada = fila[indice];
+    try {
+  const resposta = await fetch(
+  `http://localhost:3001/senhas/${encodeURIComponent(selecionada.id)}/chamar`,
+    {
+      method: "PUT",
+    }
+  );
+
+  if (!resposta.ok) {
+    throw new Error("Não foi possível registrar a chamada no banco.");
+  }
+  setProximaPrioritaria(!proximaPrioritaria);
+} catch (erro) {
+  console.error("ERRO NA CHAMADA:", erro);
+  alert("Detalhe do erro: " + erro.message);
+  return;
+}
     const horario = new Date().toISOString();
 
     const chamada = {
@@ -255,10 +415,25 @@ if (hora < 7 || hora >= 17) {
     anunciarSenha(chamada);
   }
 
-  function chamarNovamente() {
-    if (!senhaAtual || senhaAtual.chamadas !== 1) {
-      alert("Não é possível realizar outra chamada.");
-      return;
+async function chamarNovamente() {
+  if (!senhaAtual || senhaAtual.chamadas !== 1) {
+    alert("Não é possível realizar outra chamada.");
+    return;
+  }
+
+  try {
+    const resposta = await fetch(
+      `http://localhost:3001/senhas/${encodeURIComponent(senhaAtual.id)}/chamar`,
+      {
+        method: "PUT",
+      }
+    );
+
+    if (!resposta.ok) {
+      const erro = await resposta.json();
+      throw new Error(
+        erro.erro || "Erro ao registrar segunda chamada."
+      );
     }
 
     const horario = new Date().toISOString();
@@ -274,15 +449,32 @@ if (hora < 7 || hora >= 17) {
     atualizarHistorico(atualizada);
     registrarAuditoria(atualizada, "SEGUNDA CHAMADA", horario);
     anunciarSenha(atualizada, true);
+
+  } catch (erro) {
+    alert(erro.message);
+    console.error("Erro na segunda chamada:", erro);
+  }
+}
+  async function iniciarAtendimento() {
+  if (
+    !senhaAtual ||
+    !["CHAMADA", "CHAMADA_NOVAMENTE"].includes(senhaAtual.estado)
+  ) {
+    alert("Não existe senha chamada para iniciar.");
+    return;
   }
 
-  function iniciarAtendimento() {
-    if (
-      !senhaAtual ||
-      !["CHAMADA", "CHAMADA_NOVAMENTE"].includes(senhaAtual.estado)
-    ) {
-      alert("Não existe senha chamada para iniciar.");
-      return;
+  try {
+    const resposta = await fetch(
+      `http://localhost:3001/senhas/${encodeURIComponent(senhaAtual.id)}/iniciar`,
+      {
+        method: "PUT",
+      }
+    );
+
+    if (!resposta.ok) {
+      const erro = await resposta.json();
+      throw new Error(erro.erro || "Erro ao iniciar atendimento.");
     }
 
     const horario = new Date().toISOString();
@@ -296,12 +488,34 @@ if (hora < 7 || hora >= 17) {
     setSenhaAtual(atualizada);
     atualizarHistorico(atualizada);
     registrarAuditoria(atualizada, "INÍCIO DO ATENDIMENTO", horario);
+
+    alert("Atendimento iniciado com sucesso!");
+
+  } catch (erro) {
+    alert(erro.message);
+    console.error("Erro ao iniciar atendimento:", erro);
+  }
+}
+
+    
+
+async function finalizarAtendimento() {
+  if (!senhaAtual || senhaAtual.estado !== "EM_ATENDIMENTO") {
+    alert("Não existe atendimento em andamento.");
+    return;
   }
 
-  function finalizarAtendimento() {
-    if (!senhaAtual || senhaAtual.estado !== "EM_ATENDIMENTO") {
-      alert("Não existe atendimento em andamento.");
-      return;
+  try {
+    const resposta = await fetch(
+      `http://localhost:3001/senhas/${encodeURIComponent(senhaAtual.id)}/finalizar`,
+      {
+        method: "PUT",
+      }
+    );
+
+    if (!resposta.ok) {
+      const erro = await resposta.json();
+      throw new Error(erro.erro || "Erro ao finalizar atendimento.");
     }
 
     const horario = new Date().toISOString();
@@ -317,12 +531,27 @@ if (hora < 7 || hora >= 17) {
     setSenhaAtual(null);
 
     alert("Atendimento finalizado!");
+  } catch (erro) {
+    alert(erro.message);
+    console.error("Erro ao finalizar atendimento:", erro);
+  }
+}
+
+ async function registrarAusencia() {
+  if (!senhaAtual || senhaAtual.estado !== "CHAMADA_NOVAMENTE") {
+    alert("A senha precisa receber duas chamadas.");
+    return;
   }
 
-  function registrarAusencia() {
-    if (!senhaAtual || senhaAtual.estado !== "CHAMADA_NOVAMENTE") {
-      alert("A senha precisa receber duas chamadas.");
-      return;
+  try {
+    const resposta = await fetch(
+      `http://localhost:3001/senhas/${encodeURIComponent(senhaAtual.id)}/ausencia`,
+      { method: "PUT" }
+    );
+
+    if (!resposta.ok) {
+      const erro = await resposta.json();
+      throw new Error(erro.erro || "Erro ao registrar ausência.");
     }
 
     const horario = new Date().toISOString();
@@ -336,8 +565,13 @@ if (hora < 7 || hora >= 17) {
     registrarAuditoria(ausente, "NÃO COMPARECEU", horario);
     setSenhaAtual(null);
 
-    alert("Ausência registrada!");
+    alert("Ausência registrada e salva no banco!");
+
+  } catch (erro) {
+    alert(erro.message);
+    console.error("Erro ao registrar ausência:", erro);
   }
+}
 
   if (!usuarioLogado) {
   return <Login onLogin={setUsuarioLogado} />;

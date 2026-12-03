@@ -1,11 +1,60 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 function Relatorios({ historico = [], auditoria = [] }) {
   const [periodo, setPeriodo] = useState("diario");
   const [dataSelecionada, setDataSelecionada] = useState(
+    
     new Date().toISOString().slice(0, 10)
   );
+const [senhasBanco, setSenhasBanco] = useState([]);
+const[auditoriaBanco, setAuditoriaBanco] = useState([]);
+const [carregando, setCarregando] = useState(true);
+const [erroBanco, setErroBanco] = useState("");
+
 
   const [ano, mes, dia] = dataSelecionada.split("-");
+
+  useEffect(() => {
+  async function carregarDados() {
+    try {
+      setCarregando(true);
+      setErroBanco("");
+
+      const respostaSenhas = await fetch("http://localhost:3001/senhas");
+      const respostaAuditoria = await fetch("http://localhost:3001/auditoria");
+
+      if (!respostaSenhas.ok || !respostaAuditoria.ok) {
+        throw new Error("Não foi possível carregar os dados do banco.");
+      }
+
+      const dadosSenhas = await respostaSenhas.json();
+      const dadosAuditoria = await respostaAuditoria.json();
+
+      setSenhasBanco(dadosSenhas.map((s) => ({
+        id: s.codigo,
+        tipo: s.tipo,
+        estado: s.status === "NAO_COMPARECEU"
+          ? "NÃO_COMPARECEU"
+          : s.status,
+        chamadas: s.chamadas,
+        emissao: s.data_emissao,
+        primeiraChamada: s.primeira_chamada,
+        segundaChamada: s.segunda_chamada,
+        inicioAtendimento: s.inicio_atendimento,
+        fimAtendimento: s.fim_atendimento,
+        atendente: s.atendente,
+        guiche: s.guiche
+      })));
+
+      setAuditoriaBanco(dadosAuditoria);
+    } catch (erro) {
+      setErroBanco(erro.message);
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  carregarDados();
+}, []);
 
   function pertenceAoPeriodo(horario) {
     if (!horario) return false;
@@ -26,10 +75,15 @@ function Relatorios({ historico = [], auditoria = [] }) {
     );
   }
 
-  const senhas = historico.filter((senha) =>
-    pertenceAoPeriodo(senha.emissao)
-  );
+  function formatarHorario(horario) {
+  if (!horario) return "Não registrado";
 
+  return new Date(horario).toLocaleString("pt-BR");
+}
+  
+  const senhas = senhasBanco.filter((senha) =>
+  pertenceAoPeriodo(senha.emissao)
+);
   const emitidas = senhas.length;
   const atendidas = senhas.filter(
     (senha) => senha.estado === "ATENDIDA"
@@ -55,9 +109,10 @@ function Relatorios({ historico = [], auditoria = [] }) {
     ? (tempos.reduce((a, b) => a + b, 0) / tempos.length / 60000).toFixed(1)
     : "0.0";
 
-  const registrosAuditoria = auditoria.filter((registro) =>
-    pertenceAoPeriodo(registro.horario)
-  );
+ const registrosAuditoria = (Array.isArray(auditoriaBanco)
+  ? auditoriaBanco
+  : []
+).filter((registro) => pertenceAoPeriodo(registro.horario));
 
   const cartao = {
     background: "#fff",
@@ -68,6 +123,13 @@ function Relatorios({ historico = [], auditoria = [] }) {
   };
 
   return (
+    <>
+    {carregando && <p>Carregando dados do banco...</p>}
+    {erroBanco && (
+      <p style={{ color: "red"}}>
+      Erro: {erroBanco}
+      </p>
+    )}
     <main style={{
       maxWidth: "1000px",
       margin: "30px auto",
@@ -146,10 +208,15 @@ function Relatorios({ historico = [], auditoria = [] }) {
               <strong>{senha.id}</strong>
               <p>Estado: {senha.estado}</p>
               <p>
-                Emissão: {new Date(senha.emissao).toLocaleString("pt-BR")}
+                Emissao: {formatarHorario(senha.emissao)}
               </p>
-              <p>Atendente: {senha.atendente || "Não atribuído"}</p>
-              <p>Guichê: {senha.guiche || "Não atribuído"}</p>
+             <p>Atendente: {senha.atendente || "Não atribuído"}</p>
+<p>Guichê: {senha.guiche || "Não atribuído"}</p>
+
+<p>Primeira chamada: {formatarHorario(senha.primeiraChamada)}</p>
+<p>Segunda chamada: {formatarHorario(senha.segundaChamada)}</p>
+<p>Início do atendimento: {formatarHorario(senha.inicioAtendimento)}</p>
+<p>Fim do atendimento: {formatarHorario(senha.fimAtendimento)}</p>
             </div>
           ))
         )}
@@ -178,6 +245,7 @@ function Relatorios({ historico = [], auditoria = [] }) {
         )}
       </section>
     </main>
+    </>
   );
 }
 
